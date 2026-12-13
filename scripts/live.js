@@ -5,7 +5,7 @@
 //   출력: <OUT>/data/live/
 //     etf-ranking.json  { fetchedAt, rows:[[code, close, base(직전 거래일 종가), volume, tradeDate(KST)]] } — 토스 시세 전수(6콜)
 //     screener.json     { fetchedAt, cols, kospi:[d], kosdaq:[d] } — TradingView 스캐너 원본 행(웹이 같은 파서로 읽는다)
-//     earnings.json     { fetchedAt, cols, from, to, us:[d], kr:[d] } — 다음·최근 실적일이 창(오늘-7 ~ +28일) 안인 시총 상위
+//     earnings.json     { fetchedAt, cols, from, to, us:[d], kr:[d] } — 다음·최근 실적일이 창(오늘-7 ~ +90일) 안인 시총 상위
 //     heatmap/<소스>.json { fetchedAt, cols, rows:[d] } — 히트맵 소스 19개
 //     hot-now.json      { fetchedAt, snaps:[{at, m:{code:[값, 누적거래대금(원)]}}], meta:{code:[이름, 시장, 등락률, 상한가?]} }
 //                       — '지금 시끄러운 종목': 네이버 실시간 순위 4개를 매번 찍어 최근 14분 스냅샷을 쌓는다. 몇 배 몰렸나 계산은 웹(lib/hotNow, 규칙 한 벌)
@@ -119,13 +119,13 @@ const EARN_COLS = ["name", "description", "earnings_release_next_date", "earning
   "earnings_release_date", "earnings_release_time", "logoid"];
 async function earnings() {
   const from = new Date(Date.parse(`${kstYmd()}T00:00:00Z`) - 7 * 86400_000).toISOString().slice(0, 10);
-  const to = new Date(Date.parse(`${kstYmd()}T00:00:00Z`) + 28 * 86400_000).toISOString().slice(0, 10);
+  const to = new Date(Date.parse(`${kstYmd()}T00:00:00Z`) + 90 * 86400_000).toISOString().slice(0, 10);   // 3주 → 다음 분기까지(웹 타임라인, 사용자 2026-12-14 "제한 두지 말고 이후 건들도")
   const lo = Date.parse(`${from}T00:00:00Z`) / 1000 - 2 * 86400, hi = Date.parse(`${to}T23:59:59Z`) / 1000 + 86400;
   const q = (endpoint, field, cap, n) => scan(endpoint, { columns: EARN_COLS, options: { lang: "ko" },
     filter: [{ left: field, operation: "in_range", right: [lo, hi] }, { left: "market_cap_basic", operation: "greater", right: cap }],
     sort: { sortBy: "market_cap_basic", sortOrder: "desc" }, range: [0, n] });
   const [usN, krN, usL, krL] = await Promise.all([
-    q("america", "earnings_release_next_date", 40e9, 600), q("korea", "earnings_release_next_date", 3e12, 400),
+    q("america", "earnings_release_next_date", 40e9, 1000), q("korea", "earnings_release_next_date", 3e12, 600),
     q("america", "earnings_release_date", 40e9, 600), q("korea", "earnings_release_date", 3e12, 400),
   ]);
   const uniq = (rows) => { const seen = new Set(); return rows.filter(d => !seen.has(d[0]) && seen.add(d[0])); };
