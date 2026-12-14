@@ -5,6 +5,7 @@
 //   출력: <OUT>/data/live/
 //     etf-ranking.json  { fetchedAt, rows:[[code, close, base(직전 거래일 종가), volume, tradeDate(KST)]] } — 토스 시세 전수(6콜)
 //     screener.json     { fetchedAt, cols, kospi:[d], kosdaq:[d] } — TradingView 스캐너 원본 행(웹이 같은 파서로 읽는다)
+//     econ.json         { fetchedAt, rows:[[날짜ISO,나라,제목,중요도,실제,이전,예상,단위,기간]] } — TradingView 경제 캘린더(-7 ~ +90일)
 //     earnings.json     { fetchedAt, cols, from, to, us:[d], kr:[d] } — 다음·최근 실적일이 창(오늘-7 ~ +90일) 안인 시총 상위
 //     heatmap/<소스>.json { fetchedAt, cols, rows:[d] } — 히트맵 소스 19개
 //     hot-now.json      { fetchedAt, snaps:[{at, m:{code:[값, 누적거래대금(원)]}}], meta:{code:[이름, 시장, 등락률, 상한가?]} }
@@ -132,6 +133,22 @@ async function earnings() {
   return { from, to, us: uniq([...usN, ...usL]), kr: uniq([...krN, ...krL]) };
 }
 
+// ─── 경제지표 일정 — TradingView 경제 캘린더(미국·한국 + 유럽·일본 금리). 실적 타임라인에 섞는다(사용자 2026-12-14 "CPI·PPI 발표일 같은건?").
+//   Origin 없으면 403(실측). 일정은 3~4주 앞까지만 잡혀 있다. 고르는 건 웹(lib/calendarEvents ECON_PICK) — 여기선 넉넉히
+//   (중요도 0 이상 + 금리 결정·물가는 중요도와 상관없이) 담는다. 행 = [날짜ISO, 나라, 제목, 중요도, 실제, 이전, 예상, 단위, 기간]
+async function econ() {
+  const t0 = Date.parse(`${kstYmd()}T00:00:00Z`);
+  const from = new Date(t0 - 7 * 86400_000).toISOString(), to = new Date(t0 + 90 * 86400_000).toISOString();
+  const r = await req(`https://economic-calendar.tradingview.com/events?from=${from}&to=${to}&countries=US,KR,EU,JP`, { headers: { Origin: "https://www.tradingview.com" } });
+  const j = await r.json();
+  const keep = /Interest Rate Decision|FOMC|Inflation Rate|CPI|PCE|Non Farm|Exports/;
+  return (Array.isArray(j.result) ? j.result : [])
+    .filter(e => e && e.date && (e.country === "EU" || e.country === "JP"
+      ? /Interest Rate|Deposit Facility/.test(e.title ?? "")   // 유럽·일본은 중앙은행 금리만(ECB·BOJ, 사용자 2026-12-14 "이건 못 가져와?")
+      : ((e.importance ?? -1) >= 0 || keep.test(e.title ?? "")) && !/Auction|MBA |EIA |USDA|Baker Hughes|NOPA/.test(e.title ?? "")))
+    .map(e => [e.date, e.country, e.title, e.importance ?? -1, e.actual ?? null, e.previous ?? null, e.forecast ?? null, e.unit ?? "", e.period ?? ""]);
+}
+
 // ─── ETF 랭킹 — 토스 시세 전수. 등락률·섹터 집계는 웹이(같은 규칙 한 벌) ─────
 async function etfRanking() {
   const list = await readJson(path.join(ROOT, "data", "etf-list.json"));
@@ -212,6 +229,11 @@ async function main() {
   if (FORCE || age("earnings") > 3600_000) await job("earnings", async () => {
     const e = await earnings();
     if (e.us.length + e.kr.length > 0) await save("earnings", { fetchedAt: Date.now(), cols: EARN_COLS, ...e });
+  });
+  // 경제지표 일정 — 발표 뒤 '실제' 값이 채워지니 1시간에 한 번
+  if (FORCE || age("econ") > 3600_000) await job("econ", async () => {
+    const rows = await econ();
+    if (rows.length > 0) await save("econ", { fetchedAt: Date.now(), rows });
   });
   for (const src of Object.keys(HEAT)) {
     const name = `heatmap/${src}`;
