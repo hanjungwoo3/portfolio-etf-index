@@ -5,7 +5,7 @@
 //   출력: <OUT>/data/live/
 //     etf-ranking.json  { fetchedAt, rows:[[code, close, base(직전 거래일 종가), volume, tradeDate(KST)]] } — 토스 시세 전수(6콜)
 //     screener.json     { fetchedAt, cols, kospi:[d], kosdaq:[d] } — TradingView 스캐너 원본 행(웹이 같은 파서로 읽는다)
-//     econ.json         { fetchedAt, rows:[[날짜ISO,나라,제목,중요도,실제,이전,예상,단위,기간]] } — TradingView 경제 캘린더(-7 ~ +90일)
+//     econ.json         { fetchedAt, rows:[[날짜ISO,나라,제목,중요도,실제,이전,예상,단위,기간,티커,출처]] } — TradingView 경제 캘린더(-7 ~ +90일)
 //     earnings.json     { fetchedAt, cols, from, to, us:[d], kr:[d] } — 다음·최근 실적일이 창(오늘-7 ~ +90일) 안인 시총 상위
 //     heatmap/<소스>.json { fetchedAt, cols, rows:[d] } — 히트맵 소스 19개
 //     hot-now.json      { fetchedAt, snaps:[{at, m:{code:[값, 누적거래대금(원)]}}], meta:{code:[이름, 시장, 등락률, 상한가?]} }
@@ -135,7 +135,7 @@ async function earnings() {
 
 // ─── 경제지표 일정 — TradingView 경제 캘린더(미국·한국 + 유럽·일본 금리). 실적 타임라인에 섞는다(사용자 2026-12-14 "CPI·PPI 발표일 같은건?").
 //   Origin 없으면 403(실측). 일정은 3~4주 앞까지만 잡혀 있다. 고르는 건 웹(lib/calendarEvents ECON_PICK) — 여기선 넉넉히
-//   (중요도 0 이상 + 금리 결정·물가는 중요도와 상관없이) 담는다. 행 = [날짜ISO, 나라, 제목, 중요도, 실제, 이전, 예상, 단위, 기간]
+//   (중요도 0 이상 + 금리 결정·물가는 중요도와 상관없이) 담는다. 행 = [날짜ISO, 나라, 제목, 중요도, 실제, 이전, 예상, 단위, 기간, 티커, 출처]
 async function econ() {
   // ⚠️ 기간을 넓게 한 번에 부르면 응답이 중간 날짜를 빼먹는다(실측 2026-12-14: -7~+90일 한 번 = 1/13 CPI 없음, 10일 창 = 있음, 같은 주소도 부를 때마다 건수가 달랐다)
   //   → 14일씩 나눠 부른다(7번). 한 조각이 실패하면 0건이라도 덮지 않게 전체를 실패로
@@ -155,7 +155,7 @@ async function econ() {
     .filter(e => e && e.date && (e.country === "EU" || e.country === "JP"
       ? /Interest Rate|Deposit Facility/.test(e.title ?? "")   // 유럽·일본은 중앙은행 금리만(ECB·BOJ, 사용자 2026-12-14 "이건 못 가져와?")
       : ((e.importance ?? -1) >= 0 || keep.test(e.title ?? "")) && !/Auction|MBA |EIA |USDA|Baker Hughes|NOPA/.test(e.title ?? "")))
-    .map(e => [e.date, e.country, e.title, e.importance ?? -1, e.actual ?? null, e.previous ?? null, e.forecast ?? null, e.unit ?? "", e.period ?? ""]);
+    .map(e => [e.date, e.country, e.title, e.importance ?? -1, e.actual ?? null, e.previous ?? null, e.forecast ?? null, e.unit ?? "", e.period ?? "", e.ticker ?? "", e.source_url ?? ""]);   // 티커·출처 = 웹 지표 창 링크(사용자 2026-12-14 "금리 결정이나 그런건 링크는?")
 }
 
 // ─── ETF 랭킹 — 토스 시세 전수. 등락률·섹터 집계는 웹이(같은 규칙 한 벌) ─────
