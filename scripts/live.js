@@ -137,10 +137,19 @@ async function earnings() {
 //   Origin 없으면 403(실측). 일정은 3~4주 앞까지만 잡혀 있다. 고르는 건 웹(lib/calendarEvents ECON_PICK) — 여기선 넉넉히
 //   (중요도 0 이상 + 금리 결정·물가는 중요도와 상관없이) 담는다. 행 = [날짜ISO, 나라, 제목, 중요도, 실제, 이전, 예상, 단위, 기간]
 async function econ() {
+  // ⚠️ 기간을 넓게 한 번에 부르면 응답이 중간 날짜를 빼먹는다(실측 2026-12-14: -7~+90일 한 번 = 1/13 CPI 없음, 10일 창 = 있음, 같은 주소도 부를 때마다 건수가 달랐다)
+  //   → 14일씩 나눠 부른다(7번). 한 조각이 실패하면 0건이라도 덮지 않게 전체를 실패로
   const t0 = Date.parse(`${kstYmd()}T00:00:00Z`);
-  const from = new Date(t0 - 7 * 86400_000).toISOString(), to = new Date(t0 + 90 * 86400_000).toISOString();
-  const r = await req(`https://economic-calendar.tradingview.com/events?from=${from}&to=${to}&countries=US,KR,EU,JP`, { headers: { Origin: "https://www.tradingview.com" } });
-  const j = await r.json();
+  const all = [];
+  for (let d = -7; d < 90; d += 14) {
+    const from = new Date(t0 + d * 86400_000).toISOString(), to = new Date(t0 + Math.min(d + 14, 90) * 86400_000).toISOString();
+    const r = await req(`https://economic-calendar.tradingview.com/events?from=${from}&to=${to}&countries=US,KR,EU,JP`, { headers: { Origin: "https://www.tradingview.com" } });
+    const j = await r.json();
+    if (!Array.isArray(j.result)) throw new Error(`econ ${from.slice(0, 10)} 형태 불량`);
+    all.push(...j.result);
+  }
+  const seen = new Set();
+  const j = { result: all.filter(e => e && !seen.has(`${e.id ?? ""}|${e.date}|${e.country}|${e.title}`) && seen.add(`${e.id ?? ""}|${e.date}|${e.country}|${e.title}`)) };
   const keep = /Interest Rate Decision|FOMC|Inflation Rate|CPI|PCE|Non Farm|Exports/;
   return (Array.isArray(j.result) ? j.result : [])
     .filter(e => e && e.date && (e.country === "EU" || e.country === "JP"
