@@ -239,8 +239,13 @@ async function main() {
     const e = await earnings();
     if (e.us.length + e.kr.length > 0) await save("earnings", { fetchedAt: Date.now(), cols: EARN_COLS, ...e });
   });
-  // 경제지표 일정 — 발표 뒤 '실제' 값이 채워지니 1시간에 한 번
-  if (FORCE || age("econ") > 3600_000) await job("econ", async () => {
+  // 경제지표 일정 — 평소 1시간에 한 번, 발표 시각이 지났는데 '실제' 값이 아직 비어 있으면(3시간 안) 깨울 때마다(2분)
+  //   (사용자 2026-12-15 "자동 갱신이야?" — PPI 22:30 발표 값이 1시간 넘게 안 떴다)
+  const econPending = ((await readJson(path.join(DIR, "econ.json")))?.rows ?? []).some(r => {
+    const t = Date.parse(r[0]);
+    return t <= Date.now() && Date.now() - t < 3 * 3600_000 && r[4] == null && (r[5] != null || r[6] != null);
+  });
+  if (FORCE || econPending || age("econ") > 3600_000) await job("econ", async () => {
     const rows = await econ();
     if (rows.length > 0) await save("econ", { fetchedAt: Date.now(), rows });
   });
