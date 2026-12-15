@@ -11,7 +11,8 @@
 //     hot-now.json      { fetchedAt, snaps:[{at, m:{code:[값, 누적거래대금(원)]}}], meta:{code:[이름, 시장, 등락률, 상한가?]} }
 //                       — '지금 시끄러운 종목': 네이버 실시간 순위 4개를 매번 찍어 최근 14분 스냅샷을 쌓는다. 몇 배 몰렸나 계산은 웹(lib/hotNow, 규칙 한 벌)
 //     updown.json       { fetchedAt, KOSPI:[상한,오름,그대로,내림,하한], KOSDAQ:[…] } — 네이버 지수 integration upDownStockInfo(오른·내린 종목 수)
-//     index.json        { 이름: fetchedAt } — 웹 '갱신 시각' 표시용
+//     index.json        { 이름: fetchedAt } — 웹 '갱신 시각' 표시용 + 아래 판 이름
+//     v/<이름>.<fetchedAt>.json — 위 파일들의 판별 사본(raw CDN 묵은 캐시 회피, 웹은 이걸 먼저)
 //   실패한 항목은 그 파일을 덮지 않는다(어제·직전 파일이 남는다). 0건도 덮지 않는다(일시적 0건이 굳는다).
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -55,6 +56,16 @@ async function save(name, obj) {
   const file = path.join(DIR, `${name}.json`);
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, JSON.stringify(obj));
+  // 판마다 새 이름 사본(v/<이름>.<fetchedAt>.json) — raw CDN 이 ?t= 를 무시하고 압축본을 40분씩 묵혔다
+  //   (사용자 2026-12-15 "아직 안가져오는데?" — 브라우저(gzip)는 40분 전, curl(무압축)은 4분 전, 같은 주소). 이름이 매번 새로우면 묵을 수 없다.
+  //   웹은 index.json(작아서 늘 최신)에서 시각을 보고 이 이름으로 받는다. 옛 판은 지운다(같은 이름 하나만 남김). 원래 이름 파일도 그대로 둔다(옛 화면·확장 호환)
+  const vfile = path.join(DIR, "v", `${name}.${obj.fetchedAt}.json`);
+  await fs.mkdir(path.dirname(vfile), { recursive: true });
+  const base = path.basename(name);
+  for (const f of await fs.readdir(path.dirname(vfile)).catch(() => [])) {
+    if (f.startsWith(`${base}.`) && /^\d+\.json$/.test(f.slice(base.length + 1))) await fs.unlink(path.join(path.dirname(vfile), f)).catch(() => {});
+  }
+  await fs.writeFile(vfile, JSON.stringify(obj));
   index[name] = obj.fetchedAt;
   console.log(`  ✓ ${name}`);
 }
