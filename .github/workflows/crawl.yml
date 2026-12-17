@@ -85,6 +85,13 @@ jobs:
         run: node scripts/us-short.js
         continue-on-error: true
 
+      # 국내 종목 옵션 코드(한투 공개 종목마스터) — portfolio-web 종목정보 '옵션' 칸. 실패하면 어제 파일 그대로.
+      - name: Stock options
+        timeout-minutes: 2
+        if: always()
+        run: node scripts/stock-options.js
+        continue-on-error: true
+
       - name: Commit if changed
         if: always()          # 한쪽만 성공해도 그 결과는 올린다(실패한 쪽은 어제 파일 그대로)
         run: |
